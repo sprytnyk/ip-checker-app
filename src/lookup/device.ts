@@ -59,9 +59,9 @@ export function createDeviceCheck(
     if (id === runId) publish({ resolvers: { status: 'ready', result } });
   }
 
-  function load() {
+  async function load() {
     const id = ++runId;
-    return Promise.all([checkAddress(id), checkDns(id)]);
+    await Promise.all([checkAddress(id), checkDns(id)]);
   }
 
   function refresh() {

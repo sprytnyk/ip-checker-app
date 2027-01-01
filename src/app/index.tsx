@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { OutlineButton } from '@/components/card';
@@ -19,7 +19,7 @@ export default function HomeScreen() {
   const wide = useWideLayout();
   const insets = useSafeAreaInsets();
   const { result, resolvers, refreshing, busy, history, lookup, reset, refresh } = useLookup();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const [searchText, setSearchText] = useState('');
 
   const showingLookup = 'query' in result;

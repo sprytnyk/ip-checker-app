@@ -44,11 +44,13 @@ export function useColors(): Palette {
   return Palettes[useScheme()];
 }
 
+type Styles = Parameters<typeof StyleSheet.create>[0];
+
 /**
  * Builds a style sheet for each scheme once, and returns a hook that picks the current one.
  * Used as `const useStyles = themedStyles((c) => ({ ... }))`.
  */
-export function themedStyles<T extends StyleSheet.NamedStyles<T>>(make: (colors: Palette) => T) {
+export function themedStyles<T extends Styles>(make: (colors: Palette) => T) {
   const sheets = {
     light: StyleSheet.create(make(light)),
     dark: StyleSheet.create(make(dark)),

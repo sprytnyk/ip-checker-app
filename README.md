@@ -11,8 +11,10 @@ you. A match alone can't tell you whether DNS queries take the same route as you
 The app follows your phone's light or dark mode. You can switch themes in the top bar.
 
 <p align="center">
-  <img src="docs/screenshots/home-light.png" width="300" alt="Example IP addresses and DNS results in the light theme" />
-  <img src="docs/screenshots/home-dark.png" width="300" alt="Example IP addresses and DNS results in the dark theme" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png">
+    <img src="docs/screenshots/home-light.png" width="300" alt="Example IP addresses and DNS results">
+  </picture>
 </p>
 
 ## Install

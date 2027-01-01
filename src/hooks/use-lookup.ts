@@ -1,38 +1,32 @@
-import { useRef, useState } from 'react';
+import { getRandomBytes } from 'expo-crypto';
+import { useEffect, useState } from 'react';
 
-import { ApiError, fetchLocation, type Location } from '@/lib/api';
+import { useLookupHistory } from '@/hooks/use-lookup-history';
+import { useMyIp } from '@/hooks/use-my-ip';
+import { createIpApi } from '@/lib/api';
+import { createSearch, type SearchState } from '@/lookup/search';
 
-export type LookupState =
-  | { status: 'idle' }
-  | { status: 'loading'; query: string }
-  | { status: 'error'; query: string; message: string }
-  | { status: 'ready'; query: string; location: Location };
+const api = createIpApi(fetch, getRandomBytes);
 
 export function useLookup() {
-  const [state, setState] = useState<LookupState>({ status: 'idle' });
-  const runId = useRef(0);
+  const device = useMyIp(api);
+  const history = useLookupHistory();
+  const [state, setState] = useState<SearchState>({ status: 'idle' });
+  const [search] = useState(() => createSearch(api.fetchLocation, setState, history.add));
 
-  async function lookup(query: string): Promise<Location | undefined> {
-    const id = ++runId.current;
-    setState({ status: 'loading', query });
-    try {
-      const location = await fetchLocation(query);
-      if (id === runId.current) setState({ status: 'ready', query, location });
-      return location;
-    } catch (error) {
-      if (id !== runId.current) return;
-      setState({
-        status: 'error',
-        query,
-        message: error instanceof ApiError ? error.message : 'Something went wrong.',
-      });
-    }
-  }
+  useEffect(() => search.cancel, [search]);
 
-  function reset() {
-    runId.current++;
-    setState({ status: 'idle' });
-  }
+  const busy = state.status === 'loading';
+  const idle = state.status === 'idle';
 
-  return { state, lookup, reset };
+  return {
+    result: idle ? device.result : state,
+    resolvers: idle ? device.resolvers : undefined,
+    refreshing: idle ? device.refreshing && device.result.status !== 'loading' : busy,
+    busy,
+    history,
+    lookup: search.lookup,
+    reset: search.reset,
+    refresh: idle ? device.refresh : () => search.retry(state.query),
+  };
 }

@@ -1,8 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 
-import { Card, CardHeading, Item } from '@/components/card';
-import { ClockIcon, XIcon } from '@/components/icons';
-import { Fonts, Spacing, themedStyles, useColors } from '@/constants/theme';
+import { AddressText, Card, CardHeading, ClearButton } from '@/components/card';
+import { Spacing, themedStyles } from '@/constants/theme';
 
 type Props = {
   items: string[];
@@ -13,15 +12,13 @@ type Props = {
 
 export function HistoryList({ items, onSelect, onRemove, onClear }: Props) {
   const styles = useStyles();
-  const colors = useColors();
   if (items.length === 0) return null;
 
   return (
-    <Card delay={100}>
+    <Card>
       <CardHeading
-        icon={ClockIcon}
         title="Recent lookups"
-        note="Kept only on this phone."
+        note="Saved only on this phone"
         action={
           <Pressable onPress={onClear} hitSlop={8} accessibilityRole="button">
             {({ pressed }) => (
@@ -30,23 +27,18 @@ export function HistoryList({ items, onSelect, onRemove, onClear }: Props) {
           </Pressable>
         }
       />
-      <View style={styles.items}>
-        {items.map((ip) => (
-          <Item
-            key={ip}
-            onPress={() => onSelect(ip)}
-            accessibilityHint="Looks up this address again">
-            <Text style={styles.ip} numberOfLines={1} ellipsizeMode="middle">
-              {ip}
-            </Text>
+      <View>
+        {items.map((ip, index) => (
+          <View key={ip} style={[styles.row, index > 0 && styles.divider]}>
             <Pressable
-              onPress={() => onRemove(ip)}
-              hitSlop={10}
+              onPress={() => onSelect(ip)}
               accessibilityRole="button"
-              accessibilityLabel={`Remove ${ip} from history`}>
-              <XIcon color={colors.muted} size={17} />
+              accessibilityLabel={`Look up ${ip}`}
+              style={({ pressed }) => [styles.lookup, pressed && styles.pressed]}>
+              <AddressText ip={ip} />
             </Pressable>
-          </Item>
+            <ClearButton label={`Remove ${ip} from history`} onPress={() => onRemove(ip)} />
+          </View>
         ))}
       </View>
     </Card>
@@ -54,24 +46,31 @@ export function HistoryList({ items, onSelect, onRemove, onClear }: Props) {
 }
 
 const useStyles = themedStyles((c) => ({
-  items: {
-    gap: Spacing.two,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  divider: {
+    borderTopColor: c.line,
+    borderTopWidth: 1,
+  },
+  lookup: {
+    flex: 1,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingVertical: Spacing.two,
+  },
+  pressed: {
+    backgroundColor: c.pressed,
   },
   clear: {
-    fontSize: 13,
+    fontSize: 14,
     lineHeight: 20,
     fontWeight: '600',
     color: c.link,
   },
   clearPressed: {
     opacity: 0.6,
-  },
-  ip: {
-    flex: 1,
-    fontFamily: Fonts.mono,
-    fontSize: 15,
-    lineHeight: 21,
-    fontWeight: '600',
-    color: c.strong,
   },
 }));

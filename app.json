@@ -7,7 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "ipcheckerapp",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#020617",
+    "backgroundColor": "#101724",
     "android": {
       "package": "dev.sprytnyk.ip",
       "allowBackup": false,
@@ -29,11 +29,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#f8fafc",
+          "backgroundColor": "#f1f5fc",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 96,
           "dark": {
-            "backgroundColor": "#020617",
+            "backgroundColor": "#101724",
             "image": "./assets/images/splash-icon.png"
           }
         }

@@ -1,28 +1,35 @@
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 
-import { Button } from '@/components/card';
-import { SearchIcon, XIcon } from '@/components/icons';
+import { Button, ClearButton } from '@/components/card';
 import { Radius, Spacing, themedStyles, useColors } from '@/constants/theme';
 import { looksLikeIp } from '@/lib/ip';
 
 type Props = {
+  value: string;
+  onChangeText: (value: string) => void;
   onSubmit: (ip: string) => void;
   busy?: boolean;
 };
 
-export function SearchBar({ onSubmit, busy }: Props) {
+export function SearchBar({ value, onChangeText, onSubmit, busy }: Props) {
   const styles = useStyles();
   const colors = useColors();
-  const [text, setText] = useState('');
-  const [invalid, setInvalid] = useState(false);
+  const [invalidText, setInvalidText] = useState<string>();
   const [focused, setFocused] = useState(false);
+  const ip = value.trim();
+  const disabled = busy || !ip;
+  const invalid = value === invalidText;
+
+  function changeText(text: string) {
+    setInvalidText(undefined);
+    onChangeText(text);
+  }
 
   function submit() {
-    const ip = text.trim();
-    if (!ip) return;
+    if (disabled) return;
     if (!looksLikeIp(ip)) {
-      setInvalid(true);
+      setInvalidText(value);
       return;
     }
     onSubmit(ip);
@@ -33,20 +40,16 @@ export function SearchBar({ onSubmit, busy }: Props) {
       <View style={styles.row}>
         <View
           style={[styles.field, focused && styles.fieldFocused, invalid && styles.fieldInvalid]}>
-          <SearchIcon color={colors.muted} />
           <TextInput
-            value={text}
-            onChangeText={(value) => {
-              setText(value);
-              setInvalid(false);
-            }}
+            value={value}
+            onChangeText={changeText}
             onSubmitEditing={submit}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            placeholder="Look up an IP address"
+            placeholder="IP address"
             placeholderTextColor={colors.muted}
             cursorColor={colors.accent}
-            selectionColor={colors.softLine}
+            selectionColor={`${colors.link}40`}
             selectionHandleColor={colors.accent}
             autoCapitalize="none"
             autoCorrect={false}
@@ -57,22 +60,11 @@ export function SearchBar({ onSubmit, busy }: Props) {
             accessibilityLabel="IP address to look up"
             style={styles.input}
           />
-          {text.length > 0 && (
-            <Pressable
-              onPress={() => {
-                setText('');
-                setInvalid(false);
-              }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Clear">
-              <XIcon color={colors.muted} size={17} />
-            </Pressable>
-          )}
+          {value.length > 0 && <ClearButton label="Clear" onPress={() => changeText('')} />}
         </View>
-        <Button title="Look up" onPress={submit} disabled={busy} style={styles.button} />
+        <Button title="Look up" onPress={submit} disabled={disabled} />
       </View>
-      {invalid && <Text style={styles.error}>Enter a valid IPv4 or IPv6 address.</Text>}
+      {invalid && <Text style={styles.error}>Enter a valid IPv4 or IPv6 address</Text>}
     </View>
   );
 }
@@ -89,13 +81,11 @@ const useStyles = themedStyles((c) => ({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    backgroundColor: c.card,
+    paddingStart: Spacing.three,
+    backgroundColor: c.panel,
     borderWidth: 1,
     borderColor: c.line,
-    borderRadius: Radius.item,
-    boxShadow: `${c.highlight}, ${c.shadow}`,
+    borderRadius: Radius.control,
   },
   fieldFocused: {
     borderColor: c.accent,
@@ -105,16 +95,14 @@ const useStyles = themedStyles((c) => ({
   },
   input: {
     flex: 1,
-    minHeight: 48,
-    fontSize: 15,
-    color: c.strong,
-  },
-  button: {
-    borderRadius: Radius.item,
+    minWidth: 0,
+    minHeight: 44,
+    fontSize: 16,
+    color: c.ink,
   },
   error: {
     paddingHorizontal: Spacing.one,
-    fontSize: 13,
+    fontSize: 14,
     color: c.bad,
   },
 }));

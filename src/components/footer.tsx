@@ -2,16 +2,16 @@ import Constants from 'expo-constants';
 import { Text, View } from 'react-native';
 
 import { ExternalLink } from '@/components/external-link';
-import { Spacing, themedStyles } from '@/constants/theme';
-import { API_HOST } from '@/lib/api';
+import { Spacing, themedStyles, useWideLayout } from '@/constants/theme';
+import { API_HOST } from '@/constants/api';
 
 const APP_VERSION = Constants.expoConfig?.version;
 
-/** The site's footer, word for word, plus the app's version. */
 export function Footer() {
   const styles = useStyles();
+  const wide = useWideLayout();
   return (
-    <View style={styles.footer}>
+    <View style={[styles.footer, wide && styles.wide]}>
       <Text style={styles.line}>
         Location data from{' '}
         <ExternalLink
@@ -26,7 +26,7 @@ export function Footer() {
         </ExternalLink>
       </Text>
       <Text style={styles.line}>
-        Your data isn&apos;t collected: see the{' '}
+        Your data isn&apos;t collected. See the{' '}
         <ExternalLink href="https://github.com/sprytnyk/ip" style={styles.link}>
           source on GitHub
         </ExternalLink>
@@ -39,17 +39,24 @@ export function Footer() {
 const useStyles = themedStyles((c) => ({
   footer: {
     marginTop: 'auto',
-    paddingTop: Spacing.four,
+    paddingTop: Spacing.two,
     gap: Spacing.two,
+  },
+  wide: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    columnGap: Spacing.five,
+    paddingTop: Spacing.four,
   },
   line: {
     textAlign: 'center',
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 20,
     color: c.muted,
   },
   link: {
-    color: c.label,
-    fontWeight: '500',
+    color: c.link,
+    textDecorationLine: 'underline',
   },
 }));

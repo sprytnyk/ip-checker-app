@@ -1,150 +1,162 @@
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
-import { Badge, Card, CardHeading, copy, Item, Tag, type Tone, Verdict } from '@/components/card';
-import { ResolversIcon } from '@/components/icons';
-import { Fonts, Spacing, themedStyles } from '@/constants/theme';
-import type { ResolversState } from '@/hooks/use-my-ip';
-import type { DnsLeakResult, DnsResolver } from '@/lib/api';
+import { AddressText, Card, CardHeading, copy, Protocol } from '@/components/card';
+import { Radius, Spacing, themedStyles, useWideLayout } from '@/constants/theme';
+import type { DnsLeakResult, DnsResolver } from '@/lib/ip';
+import type { ResolversState } from '@/lookup/device';
 
 const NOTE =
-  'The servers that look up domain names for you, compared with the network your IP ' +
-  'address belongs to.';
+  'These servers look up domain names for you. We compare their networks with yours. ' +
+  'A resolver can use IPv6 even if you only have IPv4.';
 
-/**
- * The site's "DNS resolvers" card: a verdict on whether DNS leaks, then one row per resolver
- * with a network badge, or a single muted message.
- */
 export function DnsLeakCard({ state }: { state: ResolversState }) {
   return (
-    <Card key={state.status} delay={50}>
-      <CardHeading icon={ResolversIcon} title="DNS resolvers" note={NOTE} />
-      {state.status === 'loading' && <Message text="Checking…" />}
-      {state.status === 'error' && <Message text={state.message} />}
-      {state.status === 'ready' && <Results result={state.result} />}
+    <Card>
+      <CardHeading title="DNS resolvers" note={NOTE} />
+      <Results state={state} />
     </Card>
   );
 }
 
-function Results({ result: { leak, resolvers } }: { result: DnsLeakResult }) {
+function Results({ state }: { state: ResolversState }) {
   const styles = useStyles();
-  if (resolvers.length === 0) return <Message text="No resolvers detected" />;
+  if (state.status === 'loading') return <Text style={styles.detail}>Checking…</Text>;
+  if (state.status === 'error') return <Text style={styles.detail}>Test failed</Text>;
+  if (state.result.resolvers.length === 0) {
+    return <Text style={styles.detail}>No resolvers detected</Text>;
+  }
   return (
-    <View style={styles.items}>
-      <VerdictBanner leak={leak} resolvers={resolvers} />
-      {resolvers.map((resolver) => (
-        <Resolver key={resolver.ip} resolver={resolver} />
-      ))}
-    </View>
+    <>
+      <Verdict {...state.result} />
+      <View>
+        {state.result.resolvers.map((resolver, index) => (
+          <Resolver key={resolver.ip} resolver={resolver} first={index === 0} />
+        ))}
+      </View>
+    </>
   );
 }
 
-/** Tag and address on one line, the location under them, then the badge. */
-function Resolver({ resolver }: { resolver: DnsResolver }) {
+function Resolver({ resolver, first }: { resolver: DnsResolver; first: boolean }) {
   const styles = useStyles();
-  const badge = networkBadge(resolver);
+  const wide = useWideLayout();
+  const { ip, version, sameNetwork } = resolver;
   return (
-    <Item
-      onPress={() => copy(resolver.ip)}
+    <Pressable
+      onPress={() => copy(ip)}
+      accessibilityRole="button"
       accessibilityHint="Copies the address"
-      style={styles.resolver}>
-      <Tag text={`IPv${resolver.version}`} />
-      <View style={styles.resolverText}>
-        <Text style={styles.ip}>{resolver.ip}</Text>
-        <Text style={styles.detail}>
-          {`${resolver.city}, ${resolver.country} (${resolver.iso_code}) · ${resolver.org}`}
-        </Text>
-        {badge !== undefined && (
-          <View style={styles.badge}>
-            <Badge {...badge} />
-          </View>
+      style={({ pressed }) => [
+        styles.resolver,
+        wide && styles.wideResolver,
+        !first && styles.divider,
+        pressed && styles.pressed,
+      ]}>
+      <Protocol version={version} />
+      <View style={wide ? styles.wideDetails : styles.details}>
+        <View style={wide && styles.details}>
+          <AddressText ip={ip} />
+          <Text style={styles.detail}>
+            {`${resolver.city}, ${resolver.country} (${resolver.isoCode}) · ${resolver.org}`}
+          </Text>
+        </View>
+        {sameNetwork !== null && (
+          <Text style={[styles.network, sameNetwork ? styles.ok : styles.bad]}>
+            {sameNetwork ? 'Your network' : 'Other network'}
+          </Text>
         )}
       </View>
-    </Item>
+    </Pressable>
   );
 }
 
-function networkBadge({ same_network }: DnsResolver) {
-  if (same_network === true) return { text: 'Your network', tone: 'ok' } as const;
-  if (same_network === false) return { text: 'Other network', tone: 'leak' } as const;
-  return undefined;
-}
-
-/** The site's verdict banner, word for word. */
-function VerdictBanner({ leak, resolvers }: DnsLeakResult) {
-  let tone: Tone;
+function Verdict({ leak, resolvers }: DnsLeakResult) {
+  const styles = useStyles();
   let title: string;
   let text: string;
   if (leak === true) {
-    const outside = resolvers.filter((resolver) => resolver.same_network === false);
+    const outside = resolvers.filter((resolver) => resolver.sameNetwork === false);
     const orgs = [...new Set(outside.map((resolver) => resolver.org))].join(', ');
-    tone = 'leak';
     title = 'Possible DNS leak';
     text =
-      `Resolvers on a different network than your IP address: ${outside.length} of ` +
-      `${resolvers.length} (${orgs}). If you use a VPN and these aren't your VPN's or a DNS ` +
-      'provider you chose, your DNS queries bypass the VPN, and whoever runs them can see ' +
-      'the sites you visit.';
+      `We found ${outside.length} of ${resolvers.length} resolvers outside your network (${orgs}). ` +
+      'If you use a VPN, check whether you or your VPN provider chose these resolvers. ' +
+      'If neither of you did, DNS queries may bypass your VPN and reveal the sites you visit.';
   } else if (leak === false) {
-    tone = 'ok';
-    title = 'No DNS leak detected';
+    title = 'No apparent DNS leak';
     text =
-      'All resolvers belong to the same network as your IP address, so your DNS queries ' +
-      'take the same route as the rest of your traffic.';
+      'Your IP address and all detected resolvers belong to the same organisation. ' +
+      "That doesn't prove DNS queries take the same route as your other traffic.";
   } else {
-    tone = 'unknown';
     title = "Can't tell whether DNS leaks";
     text = "Some addresses aren't in the GeoIP database, so their networks can't be compared.";
   }
   return (
-    <View style={useStyles().verdict}>
-      <Verdict tone={tone} title={title} text={text} />
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.verdict, leak === true && styles.badBox, leak === false && styles.okBox]}>
+      <Text
+        accessibilityRole="header"
+        style={[styles.title, leak === true && styles.bad, leak === false && styles.ok]}>
+        {title}
+      </Text>
+      <Text style={styles.text}>{text}</Text>
     </View>
   );
 }
 
-function Message({ text }: { text: string }) {
-  const styles = useStyles();
-  return (
-    <Item>
-      <Text style={styles.message}>{text}</Text>
-    </Item>
-  );
-}
-
 const useStyles = themedStyles((c) => ({
-  items: {
-    gap: Spacing.two,
-  },
   verdict: {
-    marginBottom: Spacing.one,
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.three,
+    borderRadius: Radius.control,
+    backgroundColor: c.bg,
   },
-  resolver: {
-    alignItems: 'flex-start',
-  },
-  resolverText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  ip: {
-    fontFamily: Fonts.mono,
+  title: {
     fontSize: 16,
-    lineHeight: 22,
+    lineHeight: 24,
     fontWeight: '600',
-    color: c.strong,
+    color: c.ink,
+  },
+  text: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: c.ink,
+  },
+  okBox: { backgroundColor: c.okBg },
+  badBox: { backgroundColor: c.badBg },
+  ok: { color: c.ok },
+  bad: { color: c.bad },
+  resolver: {
+    flexDirection: 'row',
+    gap: Spacing.three,
+  },
+  wideResolver: {
+    gap: Spacing.four,
+  },
+  divider: {
+    marginTop: Spacing.three,
+    paddingTop: Spacing.three,
+    borderTopWidth: 1,
+    borderTopColor: c.line,
+  },
+  pressed: { backgroundColor: c.pressed },
+  details: { flex: 1 },
+  wideDetails: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.four,
   },
   detail: {
-    marginTop: 2,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 14,
+    lineHeight: 21,
     color: c.muted,
   },
-  badge: {
-    marginTop: 6,
-  },
-  message: {
-    fontSize: 15,
-    lineHeight: 22,
+  network: {
+    fontSize: 14,
+    lineHeight: 21,
     fontWeight: '500',
-    color: c.muted,
   },
 }));

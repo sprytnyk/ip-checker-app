@@ -1,31 +1,19 @@
 import Storage from 'expo-sqlite/kv-store';
 import { useState } from 'react';
 
-const STORAGE_KEY = 'lookup-history';
-const MAX_ENTRIES = 20;
+import { createHistory, readHistory } from '@/lookup/history';
 
-function read(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(Storage.getItemSync(STORAGE_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
-}
+const STORAGE_KEY = 'lookup-history';
 
 /** The last few IPs the user looked up, newest first. Stays on the device. */
 export function useLookupHistory() {
-  const [items, setItems] = useState(read);
+  const [items, setItems] = useState(() => readHistory(() => Storage.getItemSync(STORAGE_KEY)));
+  const [actions] = useState(() =>
+    createHistory(items, (next) => {
+      setItems(next);
+      Storage.setItemSync(STORAGE_KEY, JSON.stringify(next));
+    }),
+  );
 
-  function save(next: string[]) {
-    setItems(next);
-    Storage.setItemSync(STORAGE_KEY, JSON.stringify(next));
-  }
-
-  return {
-    items,
-    add: (ip: string) => save([ip, ...items.filter((item) => item !== ip)].slice(0, MAX_ENTRIES)),
-    remove: (ip: string) => save(items.filter((item) => item !== ip)),
-    clear: () => save([]),
-  };
+  return { items, ...actions };
 }

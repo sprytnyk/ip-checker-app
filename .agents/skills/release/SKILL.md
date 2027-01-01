@@ -60,15 +60,35 @@ Review changes since `PREVIOUS_TAG`.
 
 ### Check screenshots
 
-Check the home screen image in `docs/screenshots/`.
+Check both `docs/screenshots/home-light.png` and
+`docs/screenshots/home-dark.png` against the app.
 
 If the layout, labels, defaults and steps still match the interface,
 continue without asking.
 
-If the image looks outdated, name the file and explain what changed.
+If either image looks outdated, name the file and explain what changed.
 Ask whether to update it. Wait for the user's answer before tagging.
-If they agree, update and verify the image. If they decline, keep it
-and continue.
+If they decline, keep it and continue. Only touch the phone for an
+approved capture.
+
+For new screenshots, use Android's **System UI demo mode** on the selected
+phone. Demo mode hides notifications, but the app still shows its own data.
+Use example addresses and a test history. Never clear the user's history.
+
+1. Record the app theme and both demo mode switches in Developer options.
+   Get approval for the capture and cleanup commands together before
+   changing the phone.
+2. Set up cleanup first. Use a `finally` block or shell traps for exit and
+   interruption. Target the same device throughout.
+3. Enable and show demo mode just before capture. Check that the status
+   bar shows the preset clock and no notifications. If unsupported, stop
+   the capture and tell the user. Capture the requested themes.
+4. Immediately after capture, even on failure or cancellation, turn off
+   **Show demo mode** and restore the original settings and app theme.
+   Verify the phone is back to its previous state. If cleanup fails,
+   report what remains changed and how to restore it before proceeding.
+5. Review the images for private data and check the layout and labels
+   before replacing the approved files.
 
 ### Prepare the release
 

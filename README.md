@@ -2,14 +2,17 @@
 
 ![AI-assisted](https://img.shields.io/badge/AI-assisted-orange)
 
-Android app for [ip.sprytnyk.dev](https://ip.sprytnyk.dev), with the same design as the site. It shows your
-public IPv4 and IPv6 addresses, country, city and network organisation, and it can look up any
-other address. Its DNS leak test lists the resolvers that look up names for you and flags the
-ones outside your network. It follows your phone's light or dark mode, and the button in the top
-bar switches between them.
+Android app for [ip.sprytnyk.dev](https://ip.sprytnyk.dev). It shows your public IPv4 and IPv6
+addresses, country, city and network organisation. Tap an address to copy it. Look up another
+address and tap the **ip** logo to return to your own results.
+
+The DNS test compares your network with the networks of the resolvers that look up names for
+you. A match alone can't tell you whether DNS queries take the same route as your other traffic.
+The app follows your phone's light or dark mode. You can switch themes in the top bar.
 
 <p align="center">
-  <img src="docs/screenshots/home-dark.png" width="300" alt="Looking up 1.1.1.1 in the dark theme" />
+  <img src="docs/screenshots/home-light.png" width="300" alt="Example IP addresses and DNS results in the light theme" />
+  <img src="docs/screenshots/home-dark.png" width="300" alt="Example IP addresses and DNS results in the dark theme" />
 </p>
 
 ## Install

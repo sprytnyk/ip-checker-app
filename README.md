@@ -48,7 +48,7 @@ Neither the app nor its backend collects your data.
 - **History stays on your phone.** The app keeps recent lookups and your theme choice only on
   your phone, and you can clear the lookups at any time.
 - **Self-hostable.** The backend is open source. Point the app at your own instance by changing
-  `API_HOST` in `src/lib/api.ts`.
+  `API_HOST` in `src/constants/api.ts`.
 
 ## Develop
 

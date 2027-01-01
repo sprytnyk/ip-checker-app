@@ -1,0 +1,8 @@
+{
+  "name": "ip-checker-screenshots",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "react-native-view-shot": "6.1.1"
+  }
+}

@@ -12,6 +12,26 @@ bar switches between them.
   <img src="docs/screenshots/home-dark.png" width="300" alt="Looking up 1.1.1.1 in the dark theme" />
 </p>
 
+## Install
+
+Download the APK from the [latest release](https://github.com/sprytnyk/ip-checker-app/releases/latest).
+
+<details>
+<summary>Verify a download</summary>
+
+Save `SHA256SUMS` and `SHA256SUMS.asc` from the same release beside the
+APK. With the signing key in your GnuPG keyring, run this command in
+that directory using GNU `sha256sum`.
+
+```sh
+gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
+```
+
+</details>
+
+Open the APK on your Android phone. If Android asks, allow your browser or file manager
+to install the app.
+
 ## Privacy
 
 Neither the app nor its backend collects your data.

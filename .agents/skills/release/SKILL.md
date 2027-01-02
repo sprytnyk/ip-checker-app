@@ -92,7 +92,10 @@ Commit approved work separately under the user's Git rules. Keep hooks
 enabled. Never make an empty commit or a version bump commit for a release.
 
 Review the README's Install, Privacy, Develop and Checks sections.
-Confirm JDK 17, Android SDK Platform 37 and Android Build Tools 37.0.0.
+Confirm JDK 17, Android SDK Platform 37, Android Build Tools 37.0.0 and
+a GitHub CLI with `gh attestation verify` support. Check that the release
+commit includes `.github/workflows/release.yml` and that Actions and
+artifact attestations are available for this repository.
 Ask before accessing SDK paths outside the project. Set `ANDROID_HOME`
 for a custom SDK location. Run the following from the project root.
 
@@ -142,7 +145,7 @@ keep the tag and propose the next unused patch version.
 
 ## Recover release files
 
-Before building or downloading, check `dist/vX.Y.Z/` and any draft.
+Before downloading or signing, check `dist/vX.Y.Z/` and any draft.
 Create the directory if missing. Keep notes and signatures. Reuse verified
 files. Recover missing files, checksums and signatures from the draft first.
 
@@ -151,38 +154,38 @@ copying it. Never overwrite files or execute downloads. Stop on mismatches,
 symlinks, unexpected files or unknown origins. Check the exact filenames
 before using paths from a checksum file.
 
-Look for `ip-checker-app-vX.Y.Z.apk` or a single generated APK. Check
-previous build outputs before rebuilding. If the APK exists, skip the build.
+If the signed `ip-checker-app-vX.Y.Z.apk` exists, skip signing.
 Require a local `BUILD_RECORD` linking its SHA-256 to `tag_id` and `commit`.
 If missing, ask the user to confirm the build origin before recording
 those three fields as `tag_id=`, `commit=` and `sha256=` on separate lines.
 Never infer the source from the filename or certificate. Stop on a mismatch.
-Get approval before renaming a generated APK and check for conflicts.
 
-### Build the APK
+### Download and sign the APK
 
-Only `RELEASE_NOTES.md` may already exist in `dist/vX.Y.Z/`. Ask for
-each approval separately. Stop if a command fails or the tag ID or commit
-changes.
+Pushing the tag starts **Build unsigned APK**. It runs lint and unit tests,
+builds the optimized APK and records its origin in a GitHub attestation.
+Wait for success on the verified tag and commit. If the artifact expired or
+the run failed temporarily, get approval to rerun the same workflow run.
+Stop if the build origin cannot be verified. Never sign a substitute APK.
 
-1. Build directly in the clean working tree at the verified signed tag.
-   Stop if HEAD differs from the tag or the working tree has changes.
-   Never discard changes or switch branches to prepare a release.
-2. Gradle derives the Android version code from the signed tag. For
-   example, `v1.4.1` gives `1004001`. Minor and patch must each be below
-   1000. Verification checks that the code increased since the last release.
-3. Have the owner set `ANDROID_KEYSTORE` to the absolute path of the original
-   keystore outside the checkout. Use `ANDROID_KEY_ALIAS` for multiple keys.
-   Never access the keystore or request passwords. Give the owner the exact
-   command to run from the repository root. Wait for the result.
+Require a clean checkout at the verified commit. Never switch branches or
+discard changes. Only `RELEASE_NOTES.md` may exist in `dist/vX.Y.Z/`.
+Keep the Android keystore, passwords and GPG private key off GitHub.
+Have the owner set `ANDROID_KEYSTORE` to the original keystore's absolute
+path outside the checkout and `ANDROID_KEY_ALIAS` if needed. Never access
+the keystore or ask for passwords.
 
-   ```sh
-   make release TAG=vX.Y.Z
-   ```
+Give the owner this command to run from the project root and wait for the
+result. It downloads `unsigned-vX.Y.Z` from the successful run, verifies the
+attestation against the repository, workflow, tag and commit, and checks
+the package and version before prompting for local signing.
 
-   The script runs Gradle checks, builds the unsigned release locally and
-   invokes `apksigner` interactively. It inspects the signed APK and records
-   the source and digest. Keep `BUILD_RECORD` local.
+```sh
+make release TAG=vX.Y.Z
+```
+
+Stop on any error or change to the tag ID or commit. The script inspects
+the signed APK and records its origin and digest. Keep `BUILD_RECORD` local.
 
 ### Verify the APK and sign the checksums
 

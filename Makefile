@@ -40,7 +40,7 @@ screens:
 	bash scripts/screenshots.sh "$$CAPTURE_VERSION"
 
 release:
-	bash scripts/release.sh build "$${TAG:?Set TAG}"
+	bash scripts/release.sh sign "$${TAG:?Set TAG}"
 
 verify:
 	bash scripts/release.sh verify "$${TAG:?Set TAG}" "$${PREVIOUS_TAG:?Set PREVIOUS_TAG}"

@@ -5,6 +5,8 @@ shopt -s nullglob dotglob
 
 readonly release_fingerprint=6F2BA159E2EB5B08C4E217FAC00C0F0D647BD3C6
 readonly package=dev.sprytnyk.ip
+readonly repo=sprytnyk/ip-checker-app
+readonly workflow=release.yml
 
 die() {
     printf '%s\n' "$*" >&2
@@ -18,17 +20,15 @@ Run bash scripts/release.sh COMMAND from the repository root.
   inventory                List local and GitHub tags, releases, drafts and files
   check PREVIOUS           Check main and commit signatures after a fetch
   check-tag TAG [--local]  Verify the tag and commit. Use --local before pushing.
-  build TAG                Build the signed tag in this checkout and sign the APK
+  sign TAG                 Download the verified workflow APK and sign it locally
   verify TAG PREVIOUS      Verify the APK, signing certificate and checksums
 
 Use vX.Y.Z tags and - for PREVIOUS only on the first release.
-Build uses JAVA_HOME or Java on PATH. Set ANDROID_HOME for a custom SDK.
-Verify uses the newest stable build tools with aapt and apksigner.
-Build requires a clean working tree at the pushed tag. In the release directory
+Signing requires gh with attestation support and a clean checkout at the pushed
+tag. Set ANDROID_HOME for a custom SDK with aapt and apksigner. In dist/TAG
 it preserves RELEASE_NOTES.md and refuses other existing files.
 Set ANDROID_KEYSTORE to the absolute path of the existing release keystore.
 Set ANDROID_KEY_ALIAS only if needed. Enter passwords at the apksigner prompts.
-Gradle derives the version name and numeric code from the tag.
 Push, tag creation, checksum signing and GitHub publication stay manual.
 HELP
 }
@@ -48,10 +48,10 @@ check_signature() {
 }
 
 inventory() {
-    local repo dir
-    repo=$(gh repo view --json nameWithOwner,viewerPermission \
+    local access dir
+    access=$(gh repo view --json nameWithOwner,viewerPermission \
         --jq '[.nameWithOwner,.viewerPermission] | join(" ")')
-    [[ $repo =~ ^sprytnyk/ip-checker-app\ (ADMIN|MAINTAIN|WRITE)$ ]] ||
+    [[ $access =~ ^"$repo"\ (ADMIN|MAINTAIN|WRITE)$ ]] ||
         die 'Check repository and draft access'
     git for-each-ref --format='%(objectname) %(refname)' 'refs/tags/v*'
     git ls-remote --refs --tags origin 'v*'
@@ -156,13 +156,11 @@ check_checkout() {
     [[ -z $changes ]] || die 'Release requires a clean working tree'
 }
 
-check_build_output() {
-    local stage=$1 file
-    mkdir -p "$output"
+check_output() {
+    local file
     for file in "$output"/*; do
-        [[ -f $file && ! -L $file ]] || die "Unexpected file $file"
-        [[ $file == "$output/RELEASE_NOTES.md" ]] && continue
-        [[ $stage == after && $file == *.apk ]] || die "Unexpected file $file"
+        [[ $file == "$output/RELEASE_NOTES.md" && -f $file && ! -L $file ]] ||
+            die "Unexpected file $file"
     done
 }
 
@@ -176,31 +174,46 @@ sign_apk() {
         --v4-signing-enabled false --out "$destination" "$unsigned"
 }
 
-build() (
-    local sdk tools digest major minor patch code
-    local unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
-    local signed="$output/$apk"
+download_apk() {
+    local unsigned=$1 dir=${1%/*} run
+    run=$(gh run list --repo "$repo" --workflow "$workflow" --event push --commit "$commit" \
+        --json databaseId,headBranch,conclusion \
+        --jq "first(.[] | select(.headBranch == \"$tag\")) | select(.conclusion == \"success\") | .databaseId")
+    [[ $run =~ ^[0-9]+$ ]] || die "No successful $workflow run for $tag at $commit"
+    printf 'Downloading https://github.com/%s/actions/runs/%s\n' "$repo" "$run"
+    gh run download "$run" --repo "$repo" --name "unsigned-$tag" --dir "$dir"
+    local files=("$dir"/*)
+    [[ ${#files[@]} == 1 && -f $unsigned && ! -L $unsigned ]] || die 'Expected one unsigned APK'
+    gh attestation verify "$unsigned" --repo "$repo" --deny-self-hosted-runners \
+        --signer-workflow "$repo/.github/workflows/$workflow" \
+        --source-ref "refs/tags/$tag" --source-digest "$commit"
+}
+
+sign_release() (
+    local sdk tools digest major minor patch code dir unsigned
 
     check_checkout
     IFS=. read -r major minor patch <<<"$version"
     code=$((major * 1000000 + minor * 1000 + patch))
     [[ ${ANDROID_KEYSTORE:?Set the path to the release keystore} == /* ]] ||
         die 'Expected absolute keystore path'
-    check_build_output before
+    check_output
 
     sdk=$(android_sdk)
     tools=$(build_tools "$sdk")
-    ANDROID_HOME="$sdk" ./gradlew clean :app:lint :app:testDebugUnitTest :app:assembleRelease \
-        -PversionName="$version" -Ppreview=false
+    dir=$(mktemp -d /tmp/ip-checker-release.XXXXXXXX)
+    trap 'rm -rf -- "$dir"' EXIT
+    unsigned="$dir/app-release-unsigned.apk"
+    download_apk "$unsigned"
 
     check_checkout
     check_identity "$tools" "$unsigned" "$version"
     [[ $(version_code "$tools" "$unsigned") == "$code" ]] || die 'Version code mismatch'
-    check_build_output before
-
-    sign_apk "$tools" "$unsigned" "$signed"
-    ANDROID_HOME="$sdk" bash scripts/inspect.sh "$signed"
-    check_build_output after
+    sign_apk "$tools" "$unsigned" "$dir/$apk"
+    ANDROID_HOME="$sdk" bash scripts/inspect.sh "$dir/$apk"
+    check_output
+    mkdir -p "$output"
+    cat "$dir/$apk" >"$output/$apk"
     cd "$output"
     digest=$(sha256sum -- "$apk")
     print_build_record "${digest%% *}" >BUILD_RECORD
@@ -300,9 +313,9 @@ case ${1:-help} in
         [[ $# == 2 || ($# == 3 && $3 == --local) ]] || die 'Expected check-tag TAG [--local]'
         verify_tag "${2:?Specify release tag}" "${3:-}"
         ;;
-    build | verify)
-        [[ $1 == build && $# == 2 || $1 == verify && $# == 3 ]] ||
-            die 'Expected build TAG or verify TAG PREVIOUS_TAG'
+    sign | verify)
+        [[ $1 == sign && $# == 2 || $1 == verify && $# == 3 ]] ||
+            die 'Expected sign TAG or verify TAG PREVIOUS_TAG'
         tag=${2:?Specify release tag}
         verify_tag "$tag"
         version=${tag#v}
@@ -310,8 +323,8 @@ case ${1:-help} in
         apk="ip-checker-app-$tag.apk"
         [[ ! -L dist && ! -L $output ]] || die 'Unexpected output symlink'
 
-        if [[ $1 == build ]]; then
-            build
+        if [[ $1 == sign ]]; then
+            sign_release
         else
             verify_apk "${3:?Specify previous tag or -}"
         fi

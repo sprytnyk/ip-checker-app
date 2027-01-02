@@ -18,7 +18,7 @@ Run bash scripts/release.sh COMMAND from the repository root.
   inventory                List local and GitHub tags, releases, drafts and files
   check PREVIOUS           Check main and commit signatures after a fetch
   check-tag TAG [--local]  Verify the tag and commit. Use --local before pushing.
-  build TAG CODE           Build the signed tag in this checkout and sign the APK
+  build TAG                Build the signed tag in this checkout and sign the APK
   verify TAG PREVIOUS      Verify the APK, signing certificate and checksums
 
 Use vX.Y.Z tags and - for PREVIOUS only on the first release.
@@ -28,7 +28,7 @@ Build requires a clean working tree at the pushed tag. In the release directory
 it preserves RELEASE_NOTES.md and refuses other existing files.
 Set ANDROID_KEYSTORE to the absolute path of the existing release keystore.
 Set ANDROID_KEY_ALIAS only if needed. Enter passwords at the apksigner prompts.
-Use a higher version code than the previous release.
+Gradle derives the version name and numeric code from the tag.
 Push, tag creation, checksum signing and GitHub publication stay manual.
 HELP
 }
@@ -177,13 +177,13 @@ sign_apk() {
 }
 
 build() (
-    local code=$1 sdk tools digest
+    local sdk tools digest major minor patch code
     local unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
     local signed="$output/$apk"
 
     check_checkout
-    [[ $code =~ ^[1-9][0-9]{0,9}$ && $code -le 2100000000 ]] ||
-        die 'Expected a version code between 1 and 2100000000'
+    IFS=. read -r major minor patch <<<"$version"
+    code=$((major * 1000000 + minor * 1000 + patch))
     [[ ${ANDROID_KEYSTORE:?Set the path to the release keystore} == /* ]] ||
         die 'Expected absolute keystore path'
     check_build_output before
@@ -191,7 +191,7 @@ build() (
     sdk=$(android_sdk)
     tools=$(build_tools "$sdk")
     ANDROID_HOME="$sdk" ./gradlew clean :app:lint :app:testDebugUnitTest :app:assembleRelease \
-        -PversionName="$version" -PversionCode="$code" -Ppreview=false
+        -PversionName="$version" -Ppreview=false
 
     check_checkout
     check_identity "$tools" "$unsigned" "$version"
@@ -301,7 +301,8 @@ case ${1:-help} in
         verify_tag "${2:?Specify release tag}" "${3:-}"
         ;;
     build | verify)
-        [[ $# == 3 ]] || die 'Expected build TAG CODE or verify TAG PREVIOUS_TAG'
+        [[ $1 == build && $# == 2 || $1 == verify && $# == 3 ]] ||
+            die 'Expected build TAG or verify TAG PREVIOUS_TAG'
         tag=${2:?Specify release tag}
         verify_tag "$tag"
         version=${tag#v}
@@ -310,7 +311,7 @@ case ${1:-help} in
         [[ ! -L dist && ! -L $output ]] || die 'Unexpected output symlink'
 
         if [[ $1 == build ]]; then
-            build "${3:?Specify version code}"
+            build
         else
             verify_apk "${3:?Specify previous tag or -}"
         fi

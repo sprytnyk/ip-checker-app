@@ -168,16 +168,16 @@ changes.
 1. Build directly in the clean working tree at the verified signed tag.
    Stop if HEAD differs from the tag or the working tree has changes.
    Never discard changes or switch branches to prepare a release.
-2. Select a positive numeric Android version code higher than the last
-   published code. The build passes the version name and code to Gradle.
+2. Gradle derives the Android version code from the signed tag. For
+   example, `v1.4.1` gives `1004001`. Minor and patch must each be below
+   1000. Verification checks that the code increased since the last release.
 3. Have the owner set `ANDROID_KEYSTORE` to the absolute path of the original
    keystore outside the checkout. Use `ANDROID_KEY_ALIAS` for multiple keys.
    Never access the keystore or request passwords. Give the owner the exact
-   command to run from the repository root with the chosen code. Wait for
-   the result.
+   command to run from the repository root. Wait for the result.
 
    ```sh
-   make release TAG=vX.Y.Z CODE=CODE
+   make release TAG=vX.Y.Z
    ```
 
    The script runs Gradle checks, builds the unsigned release locally and

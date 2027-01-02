@@ -3,6 +3,23 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val appVersion = providers.gradleProperty("versionName").orElse(
+    providers.exec {
+        workingDir(rootDir)
+        commandLine("git", "describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.map { it.trim().removePrefix("v").ifEmpty { "0.0.0" } }
+).get()
+
+fun androidVersionCode(version: String): Int {
+    val match = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(version.substringBefore('-')) ?: return 1
+    val (major, minor, patch) = match.groupValues.drop(1).map(String::toInt)
+    require(major <= 2100 && minor < 1000 && patch < 1000) { "Version out of range: $version" }
+    val code = major * 1_000_000 + minor * 1000 + patch
+    require(code <= 2_100_000_000) { "Android version code too large: $code" }
+    return code.coerceAtLeast(1)
+}
+
 android {
     namespace = "dev.sprytnyk.ip"
     compileSdk = 37
@@ -10,8 +27,8 @@ android {
         applicationId = "dev.sprytnyk.ip"
         minSdk = 24
         targetSdk = 36
-        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 7
-        versionName = providers.gradleProperty("versionName").orNull ?: "0.0.0"
+        versionCode = androidVersionCode(appVersion)
+        versionName = appVersion
     }
     buildFeatures {
         compose = true

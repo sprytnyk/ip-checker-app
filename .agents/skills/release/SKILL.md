@@ -66,24 +66,24 @@ Ask whether to update it. Wait for the user's answer before tagging.
 If they decline, keep it and continue. Only touch the phone for an
 approved capture.
 
-For new screenshots, use Android's **System UI demo mode** on the selected
-phone. Demo mode hides notifications, but the app still shows its own data.
-Use example addresses and a test history. Never clear the user's history.
+For an approved capture, run `make sample` once to cache dependencies.
+Connect one unlocked USB phone with USB debugging authorized and System UI
+demo mode off. Get approval for capture and cleanup before changing the phone.
 
-1. Record the app theme and both demo mode switches in Developer options.
-   Get approval for the capture and cleanup commands together before
-   changing the phone.
-2. Set up cleanup first. Use a `finally` block or shell traps for exit and
-   interruption. Target the same device throughout.
-3. Enable and show demo mode just before capture. Check that the status
-   bar shows the preset clock and no notifications. If unsupported, stop
-   the capture and tell the user. Capture the requested themes.
-4. Immediately after capture, even on failure or cancellation, turn off
-   **Show demo mode** and restore the original settings and app theme.
-   Verify the phone is back to its previous state. If cleanup fails,
-   report what remains changed and how to restore it before proceeding.
-5. Review the images for private data and check the layout and labels
-   before replacing the approved files.
+```sh
+make screens CAPTURE_VERSION=vX.Y.Z
+```
+
+The script builds the current checkout offline with the release version in
+the footer. It installs a separate sample app with example addresses and
+empty history. If the sample is already installed, leave it untouched.
+
+Keep the phone connected until both themes are captured. Verify that both
+demo switches are restored and the sample is removed. If the phone disconnects,
+check Developer options and look for the temporary app named IP sample.
+
+Review both PNGs in the printed directory under `/tmp` for private data,
+status bar, layout and footer before replacing the approved images.
 
 ### Prepare the release
 
@@ -91,15 +91,14 @@ Exclude unrelated work, secrets, agent settings and build outputs.
 Commit approved work separately under the user's Git rules. Keep hooks
 enabled. Never make an empty commit or a version bump commit for a release.
 
-Check Node.js against `.nvmrc`. Run `npx expo-doctor`. Show any SDK
-package mismatches and ask before running `npx expo install --fix`.
-Review the dependency diff, repeat the check and report remaining issues.
+Review the README's Install, Privacy, Develop and Checks sections.
+Confirm JDK 17, Android SDK Platform 37 and Android Build Tools 37.0.0.
+Ask before accessing SDK paths outside the project. Set `ANDROID_HOME`
+for a custom SDK location. Run the following from the project root.
 
-Run `npm run lint` and `npm run typecheck`. Review the README's Install,
-Privacy, Develop and Checks sections. Confirm JDK 17 and the Android SDK,
-build tools and NDK match the installed React Native requirements.
-Ask before accessing SDK paths outside the project. Use `JAVA_HOME` or
-Java on `PATH` and set `ANDROID_HOME` for a custom SDK location.
+```sh
+make check
+```
 
 ### Sign the tag
 
@@ -125,7 +124,7 @@ If only `origin` has the tag, get approval to fetch it with
 If the tag is local only, run `bash scripts/release.sh check-tag vX.Y.Z --local`.
 Compare the printed tag ID and commit with any recorded values. Stop on
 any mismatch. Confirm all checks passed for this commit and `origin/main`
-contains it. Run missing checks in a separate checkout of the tag. With
+contains it. Run missing checks on the verified commit. With
 approval, run `git push origin refs/tags/vX.Y.Z`. Stop if Git rejects it.
 
 Once the tag is on `origin`, run `bash scripts/release.sh check-tag vX.Y.Z`.
@@ -162,18 +161,28 @@ Get approval before renaming a generated APK and check for conflicts.
 
 ### Build the APK
 
-Only `RELEASE_NOTES.md` may already exist in `dist/vX.Y.Z/`. Never run
-`npx expo export` with its default output directory. Ask for each approval
-separately. Stop if a command fails or the tag ID or commit changes.
+Only `RELEASE_NOTES.md` may already exist in `dist/vX.Y.Z/`. Ask for
+each approval separately. Stop if a command fails or the tag ID or commit
+changes.
 
-1. Run `bash scripts/release.sh prepare vX.Y.Z`. Record the temporary
-   checkout and output paths. Review the diff for version changes only.
-2. Run `npm ci` in the printed checkout. Review the diff again.
-3. Explain that EAS manages signing credentials and increments the remote
-   `versionCode`. Never inspect credentials or change `android.versionCode`.
-   Run `bash scripts/release.sh build vX.Y.Z CHECKOUT` from the original
-   repository, using the absolute checkout path. If the user runs it,
-   provide both paths and wait for the result. Keep `BUILD_RECORD` local.
+1. Build directly in the clean working tree at the verified signed tag.
+   Stop if HEAD differs from the tag or the working tree has changes.
+   Never discard changes or switch branches to prepare a release.
+2. Select a positive numeric Android version code higher than the last
+   published code. The build passes the version name and code to Gradle.
+3. Have the owner set `ANDROID_KEYSTORE` to the absolute path of the original
+   keystore outside the checkout. Use `ANDROID_KEY_ALIAS` for multiple keys.
+   Never access the keystore or request passwords. Give the owner the exact
+   command to run from the repository root with the chosen code. Wait for
+   the result.
+
+   ```sh
+   make release TAG=vX.Y.Z CODE=CODE
+   ```
+
+   The script runs Gradle checks, builds the unsigned release locally and
+   invokes `apksigner` interactively. It inspects the signed APK and records
+   the source and digest. Keep `BUILD_RECORD` local.
 
 ### Verify the APK and sign the checksums
 
@@ -181,7 +190,7 @@ For updates, expect `dist/PREVIOUS_TAG/ip-checker-app-PREVIOUS_TAG.apk`.
 If missing, download it with approval to an empty directory and verify it
 before copying. Never install on a phone unless requested.
 
-Run `bash scripts/release.sh verify vX.Y.Z PREVIOUS_TAG`. It checks build
+Run `make verify TAG=vX.Y.Z PREVIOUS_TAG=PREVIOUS_TAG`. It checks build
 origin, package name, version, signing certificates and checksums. It uses
 the newest stable Android build tools with `aapt` and `apksigner`.
 
@@ -261,5 +270,4 @@ Check the title, draft status and all 3 assets.
 Report the version, commit, checks, signatures, local path and release URL.
 List reused files, retries and skipped steps. On failure, give the last
 completed step and say whether `$release X.Y.Z` can resume.
-Include the APK version, certificate comparison, outdated packages and
-any temporary checkout path. Ask before removing it.
+Include the APK version, certificate comparison and outdated packages.

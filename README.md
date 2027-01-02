@@ -2,13 +2,11 @@
 
 ![AI-assisted](https://img.shields.io/badge/AI-assisted-orange)
 
-Android app for [ip.sprytnyk.dev](https://ip.sprytnyk.dev). It shows your public IPv4 and IPv6
-addresses, country, city and network organisation. Tap an address to copy it. Look up another
-address and tap the **ip** logo to return to your own results.
+Check your public IPv4 and IPv6 addresses and see which DNS resolvers your phone uses.
+Look up any IP address to see its country, city and network. Tap an address to copy it.
 
-The DNS test compares your network with the networks of the resolvers that look up names for
-you. A match alone can't tell you whether DNS queries take the same route as your other traffic.
-The app follows your phone's light or dark mode. You can switch themes in the top bar.
+The DNS test checks whether your resolvers are on the same network as you.
+A match doesn't prove that DNS queries follow the same route as your other traffic.
 
 <p align="center">
   <picture>
@@ -19,55 +17,44 @@ The app follows your phone's light or dark mode. You can switch themes in the to
 
 ## Install
 
-Download the APK from the [latest release](https://github.com/sprytnyk/ip-checker-app/releases/latest).
-
-<details>
-<summary>Verify a download</summary>
-
-Save `SHA256SUMS` and `SHA256SUMS.asc` from the same release beside the
-APK. With the signing key in your GnuPG keyring, run this command in
-that directory using GNU `sha256sum`.
-
-```sh
-gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
-```
-
-</details>
-
-Open the APK on your Android phone. If Android asks, allow your browser or file manager
-to install the app.
+[Download the latest APK](https://github.com/sprytnyk/ip-checker-app/releases/latest)
+and open it on a phone running Android 7.0 or later.
 
 ## Privacy
 
-Neither the app nor its backend collects your data.
+The app sends IP lookups to [ip.sprytnyk.dev](https://ip.sprytnyk.dev).
+The [backend](https://github.com/sprytnyk/ip) looks up locations in its own copy of
+MaxMind GeoLite2. The DNS test asks your phone to resolve random names under
+`dns.ip.sprytnyk.dev`.
 
-- **No tracking.** No analytics, ads, crash reporting or accounts.
-- **One server.** The app only talks to `ip.sprytnyk.dev` and its `ipv4.` and `ipv6.`
-  subdomains. The DNS leak test looks up random names under its `dns.` subdomain, and the
-  backend's own nameserver answers them. Footer links open in a browser only when you tap them.
-- **Local GeoIP.** The [backend](https://github.com/sprytnyk/ip) answers from local MaxMind
-  GeoLite2 databases, so it never sends your address to a third-party lookup service.
-- **History stays on your phone.** The app keeps recent lookups and your theme choice only on
-  your phone, and you can clear the lookups at any time.
-- **Self-hostable.** The backend is open source. Point the app at your own instance by changing
-  `API_HOST` in `src/constants/api.ts`.
+Your lookup history stays on your phone. You can clear it at any time.
+The app has no ads, analytics or crash reporting.
 
 ## Develop
 
-You need Node.js 26.
+The app uses Kotlin, Jetpack Compose and Material 3. On Linux, install GNU Make,
+pre-commit, JDK 17, Android SDK Platform 37, Build Tools 37.0.0 and platform-tools.
+Set `ANDROID_HOME` to the SDK directory and add `$ANDROID_HOME/platform-tools` to your `PATH`.
 
-```bash
-npm install        # also installs the git hooks (husky)
-npx expo start     # scan the QR code with Expo Go on Android
-```
+Run `make setup` once per checkout to install the Git hook. The Gradle wrapper
+downloads Gradle and the app's dependencies on the first build.
+
+| Command | What it does |
+| --- | --- |
+| `make run` | Build, install and launch the debug app on a connected device |
+| `make debug` | Build the debug APK without installing it |
+| `make sample` | Build the offline demo with example data |
+| `make build` | Build and inspect an optimized preview APK |
+
+APKs go under `app/build/outputs/apk/`. If you have several devices connected,
+run `adb devices` and use the serial number in `make run ANDROID_SERIAL=SERIAL`.
+
+The debug build uses the live API. Android won't install it over the GitHub version
+because the signatures differ. Uninstalling clears your history and settings.
+You can install the offline demo alongside either version.
 
 ## Checks
 
-```bash
-npm run lint       # ESLint (eslint-config-expo) and Prettier
-npm run typecheck  # tsc --noEmit
-npm run format     # Prettier --write
-```
-
-The pre-commit hook runs lint-staged. It runs `eslint --fix` and Prettier on the staged files,
-then `tsc --noEmit` on the whole project.
+`make check` compiles the debug app and runs unit tests and Android lint.
+Use `make test` or `make lint` to run either one separately. The Git hook runs
+`make check` and checks staged changes for whitespace errors.

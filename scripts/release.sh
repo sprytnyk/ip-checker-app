@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-set -C
+set -o noclobber
 shopt -s nullglob dotglob
 
 readonly release_fingerprint=6F2BA159E2EB5B08C4E217FAC00C0F0D647BD3C6
+readonly package=dev.sprytnyk.ip
 
 die() {
     printf '%s\n' "$*" >&2
@@ -17,21 +18,25 @@ Run bash scripts/release.sh COMMAND from the repository root.
   inventory                List local and GitHub tags, releases, drafts and files
   check PREVIOUS           Check main and commit signatures after a fetch
   check-tag TAG [--local]  Verify the tag and commit. Use --local before pushing.
-  prepare TAG              Verify the pushed tag and prepare a temporary checkout
-  build TAG CHECKOUT       Run a local EAS preview build after npm ci in CHECKOUT
+  build TAG CODE           Build the signed tag in this checkout and sign the APK
   verify TAG PREVIOUS      Verify the APK, signing certificate and checksums
 
 Use vX.Y.Z tags and - for PREVIOUS only on the first release.
 Build uses JAVA_HOME or Java on PATH. Set ANDROID_HOME for a custom SDK.
 Verify uses the newest stable build tools with aapt and apksigner.
-Prepare and build preserve RELEASE_NOTES.md and refuse other existing files.
-Review and approve each step separately. Build increments the remote versionCode.
+Build requires a clean working tree at the pushed tag. In the release directory
+it preserves RELEASE_NOTES.md and refuses other existing files.
+Set ANDROID_KEYSTORE to the absolute path of the existing release keystore.
+Set ANDROID_KEY_ALIAS only if needed. Enter passwords at the apksigner prompts.
+Use a higher version code than the previous release.
 Push, tag creation, checksum signing and GitHub publication stay manual.
 HELP
 }
 
-valid_tag() {
-    [[ $1 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "Invalid tag $1"
+check_tag_format() {
+    local number='(0|[1-9][0-9]*)'
+    local pattern="^v${number}[.]${number}[.]${number}$"
+    [[ $1 =~ $pattern ]] || die "Invalid tag $1. Expected vX.Y.Z without leading zeros."
 }
 
 check_signature() {
@@ -44,8 +49,10 @@ check_signature() {
 
 inventory() {
     local repo dir
-    repo=$(gh repo view --json nameWithOwner,viewerPermission --jq '[.nameWithOwner,.viewerPermission] | join(" ")')
-    [[ $repo =~ ^sprytnyk/ip-checker-app\ (ADMIN|MAINTAIN|WRITE)$ ]] || die 'Check repository and draft access'
+    repo=$(gh repo view --json nameWithOwner,viewerPermission \
+        --jq '[.nameWithOwner,.viewerPermission] | join(" ")')
+    [[ $repo =~ ^sprytnyk/ip-checker-app\ (ADMIN|MAINTAIN|WRITE)$ ]] ||
+        die 'Check repository and draft access'
     git for-each-ref --format='%(objectname) %(refname)' 'refs/tags/v*'
     git ls-remote --refs --tags origin 'v*'
     gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' \
@@ -63,7 +70,7 @@ check_main() {
     git merge-base --is-ancestor origin/main HEAD || die 'Fetch and reconcile origin/main'
 
     if [[ $previous != - ]]; then
-        valid_tag "$previous"
+        check_tag_format "$previous"
         git merge-base --is-ancestor "refs/tags/$previous" HEAD || die 'Previous tag is not an ancestor'
         range="refs/tags/$previous..HEAD"
     fi
@@ -78,12 +85,13 @@ check_main() {
 }
 
 verify_tag() {
-    local ref="refs/tags/$tag" remote
-    valid_tag "$tag"
+    local tag=$1 mode=${2:-} remote
+    local ref="refs/tags/$tag"
+    check_tag_format "$tag"
     tag_id=$(git rev-parse --verify "$ref")
-    if [[ ${1:-} != --local ]]; then
+    if [[ $mode != --local ]]; then
         remote=$(git ls-remote --refs origin "$ref")
-        [[ $remote == "$tag_id"$'\t'"$ref" ]] || die 'Remote tag mismatch'
+        [[ $remote == "$tag_id"$'\t'"$ref" ]] || die "Tag $tag does not match origin"
     fi
 
     git verify-tag --raw "$tag_id" 2>&1 | check_signature
@@ -91,16 +99,6 @@ verify_tag() {
     commit=$(git rev-parse --verify "$tag_id^{commit}")
     git verify-commit --raw "$commit" 2>&1 | check_signature
     printf '%s %s %s\n' "$tag" "$tag_id" "$commit"
-}
-
-check_build_output() {
-    local stage=$1 file
-    mkdir -p "$output"
-    for file in "$output"/*; do
-        [[ -f $file && ! -L $file ]] || die "Unexpected file $file"
-        [[ $file == "$output/RELEASE_NOTES.md" ]] && continue
-        [[ $stage == after && $file == *.apk ]] || die "Unexpected file $file"
-    done
 }
 
 android_sdk() {
@@ -115,64 +113,35 @@ android_sdk() {
     printf '%s\n' "$sdk"
 }
 
+installed_build_tools() {
+    local dir
+    for dir in "$1"/build-tools/*; do
+        [[ ${dir##*/} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+        [[ -f $dir/aapt && -x $dir/aapt ]] || continue
+        [[ -f $dir/apksigner && -x $dir/apksigner ]] || continue
+        printf '%s\n' "$dir"
+    done
+}
+
 build_tools() {
-    local sdk dir latest
-    sdk=$(android_sdk) || return 1
-    latest=$(
-        for dir in "$sdk"/build-tools/*; do
-            [[ ${dir##*/} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-            [[ -f $dir/aapt && -x $dir/aapt && -f $dir/apksigner && -x $dir/apksigner ]] || continue
-            printf '%s\n' "$dir"
-        done | LC_ALL=C sort -V | tail -n 1
-    ) || return 1
+    local sdk=$1 latest
+    latest=$(installed_build_tools "$sdk" | LC_ALL=C sort -V | tail -n 1) || return 1
     [[ -n $latest ]] || die "No stable Android build tools with aapt and apksigner in $sdk/build-tools"
     printf '%s\n' "$latest"
 }
 
-checkout_versions() {
-    node - "$version" "$1" <<'JS'
-const fs = require('node:fs')
-const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
-const [version, mode] = process.argv.slice(2)
-const edits = []
-const versions = new Set()
-for (const file of ['app.json', 'package.json', 'package-lock.json']) {
-  assert(fs.lstatSync(file).isFile())
-  const original = execFileSync('git', ['show', 'HEAD:' + file], { encoding: 'utf8' })
-  const data = JSON.parse(original)
-  const targets = [file === 'app.json' ? data.expo : data]
-  if (file === 'package-lock.json') targets.push(data.packages[''])
-  let updated = original
-  for (const target of targets) {
-    versions.add(target.version)
-    target.version = version
-    updated = updated.replace('"version": "0.0.0"', '"version": "' + version + '"')
-  }
-  assert.deepEqual(JSON.parse(updated), data)
-  assert.equal(fs.readFileSync(file, 'utf8'), mode === 'prepare' ? original : updated)
-  if (updated !== original) edits.push([file, updated])
-}
-assert(versions.size === 1 && (versions.has('0.0.0') || versions.has(version)))
-if (mode === 'prepare') for (const [file, text] of edits) fs.writeFileSync(file, text)
-JS
+check_identity() {
+    local tools=$1 file=$2 expected_version=$3 identity
+    identity=$("$tools/aapt" dump badging "$file" | sed -n '1p')
+    printf '%s\n' "$identity"
+    [[ $identity == "package: name='$package' "* ]] || die "Expected package $package in $file"
+    [[ " $identity " == *" versionName='$expected_version' "* ]] ||
+        die "Expected version $expected_version in $file"
 }
 
-prepare() {
-    local scratch
-    check_build_output before
-    scratch=$(mktemp -d /tmp/android-release.XXXXXXXX)
-    printf 'Checkout %s\nOutput %s\n' "$scratch" "$output"
-
-    git init -q "$scratch"
-    git -C "$scratch" fetch --depth=1 --no-tags --no-recurse-submodules \
-        "$root" "refs/tags/${tag}:refs/tags/${tag}"
-    git -C "$scratch" checkout --detach "refs/tags/$tag"
-    cd "$scratch"
-
-    [[ $(git rev-parse HEAD) == "$commit" && $(git rev-parse "refs/tags/$tag") == "$tag_id" ]] || die 'Checkout mismatch'
-    checkout_versions prepare
-    git diff
+version_code() {
+    local tools=$1 file=$2
+    "$tools/aapt" dump badging "$file" | sed -n "1s/.*versionCode='\([0-9]*\)'.*/\1/p"
 }
 
 print_build_record() {
@@ -180,44 +149,66 @@ print_build_record() {
 }
 
 check_checkout() {
-    local scratch=$1
-    [[ $(git rev-parse --show-toplevel) == "$scratch" && $(git rev-parse HEAD) == "$commit" ]] || die 'Wrong checkout'
-    [[ $(git rev-parse "refs/tags/$tag") == "$tag_id" && -d node_modules ]] || die 'Check tag and npm ci'
-    git diff --cached --quiet
-    git diff --quiet HEAD -- . ':!app.json' ':!package.json' ':!package-lock.json'
-    [[ -z $(git ls-files --others --exclude-standard) ]] || die 'Unexpected checkout files'
-    checkout_versions verify
+    local changes
+    [[ $(git rev-parse HEAD) == "$commit" ]] || die "HEAD does not match $tag"
+    [[ $(git rev-parse "refs/tags/$tag") == "$tag_id" ]] || die "Tag $tag changed since verification"
+    changes=$(git status --porcelain --untracked-files=normal)
+    [[ -z $changes ]] || die 'Release requires a clean working tree'
 }
 
-save_build() {
-    local files digest
+check_build_output() {
+    local stage=$1 file
+    mkdir -p "$output"
+    for file in "$output"/*; do
+        [[ -f $file && ! -L $file ]] || die "Unexpected file $file"
+        [[ $file == "$output/RELEASE_NOTES.md" ]] && continue
+        [[ $stage == after && $file == *.apk ]] || die "Unexpected file $file"
+    done
+}
+
+sign_apk() {
+    local tools=$1 unsigned=$2 destination=$3
+    local -a alias_args=()
+    if [[ -n ${ANDROID_KEY_ALIAS:-} ]]; then
+        alias_args=(--ks-key-alias "$ANDROID_KEY_ALIAS")
+    fi
+    "$tools/apksigner" sign --ks "$ANDROID_KEYSTORE" "${alias_args[@]}" \
+        --v4-signing-enabled false --out "$destination" "$unsigned"
+}
+
+build() (
+    local code=$1 sdk tools digest
+    local unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+    local signed="$output/$apk"
+
+    check_checkout
+    [[ $code =~ ^[1-9][0-9]{0,9}$ && $code -le 2100000000 ]] ||
+        die 'Expected a version code between 1 and 2100000000'
+    [[ ${ANDROID_KEYSTORE:?Set the path to the release keystore} == /* ]] ||
+        die 'Expected absolute keystore path'
+    check_build_output before
+
+    sdk=$(android_sdk)
+    tools=$(build_tools "$sdk")
+    ANDROID_HOME="$sdk" ./gradlew clean :app:lint :app:testDebugUnitTest :app:assembleRelease \
+        -PversionName="$version" -PversionCode="$code" -Ppreview=false
+
+    check_checkout
+    check_identity "$tools" "$unsigned" "$version"
+    [[ $(version_code "$tools" "$unsigned") == "$code" ]] || die 'Version code mismatch'
+    check_build_output before
+
+    sign_apk "$tools" "$unsigned" "$signed"
+    ANDROID_HOME="$sdk" bash scripts/inspect.sh "$signed"
     check_build_output after
     cd "$output"
-    files=(*.apk)
-    [[ ${#files[@]} == 1 && -s ${files[0]} ]] || die 'Expected one APK'
-    if [[ ${files[0]} != "$apk" ]]; then
-        mv -n -- "${files[0]}" "$apk"
-    fi
     digest=$(sha256sum -- "$apk")
     print_build_record "${digest%% *}" >BUILD_RECORD
-}
-
-build() {
-    local scratch=$1 sdk
-    [[ $scratch =~ ^/tmp/android-release\.[a-zA-Z0-9]{8}$ && ! -L $scratch ]] || die 'Invalid checkout path'
-    check_build_output before
-    sdk=$(android_sdk)
-    cd "$scratch"
-    check_checkout "$scratch"
-
-    ANDROID_HOME="$sdk" EAS_LOCAL_BUILD_ARTIFACTS_DIR="$output" \
-        npx eas-cli@latest build -p android --profile preview --local --non-interactive
-    save_build
-}
+)
 
 check_previous_release() {
     local previous=$1 prior_apk=$2
-    valid_tag "$previous"
+    check_tag_format "$previous"
     printf '%s\n' "$previous" "$tag" | LC_ALL=C sort -V -C -u || die "Invalid previous version $previous"
     git merge-base --is-ancestor "refs/tags/$previous" "$commit" || die 'Previous tag is not an ancestor'
     [[ ! -L $root/dist/$previous && -f $prior_apk && ! -L $prior_apk ]] ||
@@ -235,36 +226,35 @@ check_release_files() {
     done
 }
 
-check_identity() {
-    local tools=$1 package=$2 file=$3 expected=$4 identity
-    identity=$("$tools/aapt" dump badging "$file" | sed -n '1p')
-    printf '%s\n' "$identity"
-    [[ $identity == "package: name='$package' "* && " $identity " == *" versionName='$expected' "* ]] ||
-        die "APK identity mismatch for $file"
-}
-
-certificate() {
+certificate_digests() {
     local tools=$1 file=$2
     "$tools/apksigner" verify --print-certs "$file" |
-        awk '/certificate SHA-256 digest:/ && length($NF) == 64 { print $NF; found++ } END { exit !found }' |
+        awk '
+            /certificate SHA-256 digest:/ && length($NF) == 64 { print $NF; found++ }
+            END { exit !found }
+        ' |
         sort -u
 }
 
 verify_identity_and_signing() {
-    local previous=$1 prior_apk=$2 tools package current prior
-    tools=$(build_tools)
-    package=$(git -C "$root" show "$commit:app.json" |
-        node -pe 'JSON.parse(require("fs").readFileSync(0)).expo.android.package')
+    local previous=$1 prior_apk=$2 sdk tools
+    local current_cert prior_cert current_code prior_code
+    sdk=$(android_sdk)
+    tools=$(build_tools "$sdk")
+    check_identity "$tools" "$apk" "$version"
+    current_cert=$(certificate_digests "$tools" "$apk") || die "Cannot verify certificate for $apk"
+    printf 'Certificate SHA-256 %s\n' "$current_cert"
 
-    check_identity "$tools" "$package" "$apk" "$version"
-    current=$(certificate "$tools" "$apk")
-    printf 'Certificate SHA-256 %s\n' "$current"
-
-    if [[ $previous != - ]]; then
-        check_identity "$tools" "$package" "$prior_apk" "${previous#v}"
-        prior=$(certificate "$tools" "$prior_apk")
-        [[ $current == "$prior" ]] || die 'Signing certificate changed'
+    if [[ $previous == - ]]; then
+        return
     fi
+
+    check_identity "$tools" "$prior_apk" "${previous#v}"
+    current_code=$(version_code "$tools" "$apk")
+    prior_code=$(version_code "$tools" "$prior_apk")
+    [[ $current_code -gt $prior_code ]] || die "Version code did not increase from $prior_code to $current_code"
+    prior_cert=$(certificate_digests "$tools" "$prior_apk") || die "Cannot verify certificate for $prior_apk"
+    [[ $current_cert == "$prior_cert" ]] || die 'Signing certificate changed'
 }
 
 verify_checksums() {
@@ -283,7 +273,7 @@ verify_checksums() {
     fi
 }
 
-verify_apk() {
+verify_apk() (
     local previous=$1 prior_apk='' digest
     if [[ $previous != - ]]; then
         prior_apk="$root/dist/$previous/ip-checker-app-$previous.apk"
@@ -297,7 +287,7 @@ verify_apk() {
 
     verify_identity_and_signing "$previous" "$prior_apk"
     verify_checksums "$digest"
-}
+)
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -307,23 +297,23 @@ case ${1:-help} in
     inventory) inventory ;;
     check) check_main "${2:?Specify previous tag or -}" ;;
     check-tag)
-        tag=${2:?Specify release tag}
         [[ $# == 2 || ($# == 3 && $3 == --local) ]] || die 'Expected check-tag TAG [--local]'
-        verify_tag "${3:-}"
+        verify_tag "${2:?Specify release tag}" "${3:-}"
         ;;
-    prepare | build | verify)
+    build | verify)
+        [[ $# == 3 ]] || die 'Expected build TAG CODE or verify TAG PREVIOUS_TAG'
         tag=${2:?Specify release tag}
-        verify_tag
+        verify_tag "$tag"
         version=${tag#v}
         output="$root/dist/$tag"
         apk="ip-checker-app-$tag.apk"
         [[ ! -L dist && ! -L $output ]] || die 'Unexpected output symlink'
 
-        case $1 in
-            prepare) prepare ;;
-            build) build "${3:?Specify checkout path}" ;;
-            verify) verify_apk "${3:?Specify previous tag or -}" ;;
-        esac
+        if [[ $1 == build ]]; then
+            build "${3:?Specify version code}"
+        else
+            verify_apk "${3:?Specify previous tag or -}"
+        fi
         ;;
     *)
         usage >&2

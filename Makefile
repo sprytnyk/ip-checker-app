@@ -1,10 +1,11 @@
-.PHONY: all setup run build debug sample clean check lint test release verify
+.PHONY: all setup run build debug sample clean check lint test screens release verify
 
 GRADLE ?= ./gradlew
 
 all: check
 
 build debug sample: export VERSION ?= $(patsubst v%,%,$(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo 0.0.0))
+screens: export CAPTURE_VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || echo v0.0.0)
 
 setup:
 	pre-commit install
@@ -34,6 +35,9 @@ lint:
 
 test:
 	$(GRADLE) :app:testDebugUnitTest
+
+screens:
+	bash scripts/screenshots.sh "$$CAPTURE_VERSION"
 
 release:
 	bash scripts/release.sh build "$${TAG:?Set TAG}" "$${CODE:?Set CODE}"

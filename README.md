@@ -58,15 +58,3 @@ You can install the offline demo alongside either version.
 `make check` compiles the debug app and runs unit tests and Android lint.
 Use `make test` or `make lint` to run either one separately. The Git hook runs
 `make check` and checks staged changes for whitespace errors.
-
-## Releases
-
-Pushing a `vX.Y.Z` tag starts [Build unsigned APK](.github/workflows/release.yml).
-GitHub Actions runs lint and unit tests, builds the optimized APK and records
-which workflow, tag and commit produced it.
-
-After the run succeeds, the owner runs `make release TAG=vX.Y.Z` from a clean
-checkout at the signed tag. The script uses GitHub CLI to download the APK
-and verify its origin before signing it locally. Keep the keystore and
-passwords on the owner's machine. Follow the [release procedure](.agents/skills/release/SKILL.md)
-to verify the signed APK, sign the checksums and publish the release.

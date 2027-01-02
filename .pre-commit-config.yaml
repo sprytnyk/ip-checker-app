@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: staged-whitespace
+        name: Check staged changes for whitespace errors
+        entry: git diff --cached --check
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: android-check
+        name: Compile Kotlin, run unit tests and Android lint
+        entry: make check
+        language: system
+        pass_filenames: false
+        always_run: true
